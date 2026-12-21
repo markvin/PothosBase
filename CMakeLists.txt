@@ -135,6 +135,11 @@ if (pothos_base_local_clones)
 endif ()
 
 ########################################################################
+# Packages (CPack) and the desktop integration of PothosFlow
+########################################################################
+include(${PROJECT_SOURCE_DIR}/cmake/PothosBasePackage.cmake)
+
+########################################################################
 # Tests: install the whole tree into one stage prefix, check that every
 # module loads, then run all self-tests (core and toolkits) from it
 ########################################################################

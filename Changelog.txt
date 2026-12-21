@@ -1,5 +1,17 @@
 This is the changelog file for PothosBase.
 
+Release 0.2.0 (pending)
+=======================
+
+- Packages: POTHOS_BASE_PACKAGE=single makes one Debian package
+  pothos-base, POTHOS_BASE_PACKAGE=split one package for each
+  repository (CPack). POTHOS_BASE_INSTALL_FREEDESKTOP installs the menu
+  launcher, the MIME type and the icons of PothosFlow.
+  packaging/ubuntu/build-deb.sh builds the packages on Ubuntu 22.04 and
+  26.04; packaging/ubuntu/test-deb.sh installs and tests them in a clean
+  container. packaging/arch/PKGBUILD makes the Arch package. The CI jobs
+  deb, deb-test and arch-package build and test the packages.
+
 Release 0.1.0 (2026-10-31)
 ==========================
 

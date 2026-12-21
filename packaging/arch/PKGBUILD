@@ -1,0 +1,76 @@
+# Maintainer: Mark Vinokurov <markvnkrv@gmail.com>
+#
+# The Pothos core and all its toolkits in one package, built from the
+# aggregate build PothosBase (the tag pothos-base-$pkgver and the
+# submodule commits of that tag).
+
+pkgname=pothos-base
+pkgver=0.1.0
+pkgrel=1
+_corever=2.0.0
+pkgdesc="Pothos data-flow framework with its toolkits: blocks, comms, widgets, soapy, plotters, audio and PothosFlow"
+arch=('x86_64' 'aarch64')
+url="https://github.com/markvin/PothosBase"
+license=('BSL-1.0')
+depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'qt6-base' 'qwt' 'soapysdr')
+makedepends=('asio' 'cmake' 'git' 'ninja' 'nlohmann-json' 'xsimd')
+optdepends=('gcc: compile C++ code at run time (Pothos::Util::Compiler)'
+            'alsa-lib: audio source and sink with ALSA (miniaudio)'
+            'libpulse: audio source and sink with PulseAudio (miniaudio)')
+provides=("pothos=$_corever")
+conflicts=('pothos' 'pothos-git')
+
+_github=https://github.com/markvin
+_submodules=(core blocks comms widgets soapy plotters flow audio)
+source=("PothosBase::git+$_github/PothosBase.git#tag=pothos-base-$pkgver"
+    "pothos-core::git+$_github/PothosCore.git"
+    "pothos-blocks::git+$_github/PothosBlocks.git"
+    "pothos-comms::git+$_github/PothosComms.git"
+    "pothos-widgets::git+$_github/PothosWidgets.git"
+    "pothos-soapy::git+$_github/PothosSoapy.git"
+    "pothos-plotters::git+$_github/PothosPlotters.git"
+    "pothos-flow::git+$_github/PothosFlow.git"
+    "pothos-audio::git+$_github/PothosAudio.git")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+prepare() {
+    cd PothosBase
+    # the submodules from the clones of makepkg, at the commits of the tag
+    git submodule init
+    for name in "${_submodules[@]}"; do
+        git config "submodule.$name.url" "$srcdir/pothos-$name"
+    done
+    git -c protocol.file.allow=always submodule update
+}
+
+build() {
+    cmake -S PothosBase -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DPOTHOS_BASE_BUILD_TESTS=ON
+    cmake --build build
+}
+
+check() {
+    # installs into build/stage, loads every module, runs all self-tests and
+    # the smoke test of PothosFlow (no display, no sound card, no SDR)
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+
+    # the menu launcher, MIME type and icons of PothosFlow for the system
+    # (pacman hooks update the caches): not the xdg scripts of flow
+    local desktop=PothosBase/flow/Desktop
+    install -Dm644 "$desktop/pothos-flow.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$desktop/pothos-flow.xml" -t "$pkgdir/usr/share/mime/packages"
+    for size in 16 22 32 48 64 128; do
+        local icons="$pkgdir/usr/share/icons/hicolor/${size}x${size}"
+        install -Dm644 "$desktop/pothos-flow-$size.png" "$icons/apps/pothos-flow.png"
+        install -Dm644 "$desktop/pothos-flow-$size.png" "$icons/mimetypes/application-pothos-flow.png"
+    done
+    rm -f "$pkgdir"/usr/share/Pothos/Desktop/{install,uninstall}
+
+    install -Dm644 PothosBase/LICENSE_1_0.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

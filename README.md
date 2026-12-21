@@ -207,6 +207,82 @@ Add a toolkit after its port to the pothos2 core:
 5. Add its Conan requirements to `conanfile.txt` (the same versions).
 6. Run the build, `ctest` and `tests/configure_checks.cmake`.
 
+## Packages
+
+PothosBase makes binary packages of the core and the toolkits. CI builds
+them for each change (the artifacts of the jobs `deb` and
+`arch-package`).
+
+### Debian packages (Ubuntu)
+
+CPack makes the Debian packages (`cmake/PothosBasePackage.cmake`):
+
+- `-DPOTHOS_BASE_PACKAGE=single`: one package `pothos-base` with all
+  repositories of the build. Run `cpack` in the build dir.
+- `-DPOTHOS_BASE_PACKAGE=split`: one package for each repository
+  (`pothos-core`, `pothos-blocks`, ...), each with the version of its
+  `Changelog.txt`. A toolkit package depends on `pothos-core` and on the
+  toolkits that it needs at run time (for example `pothos-plotters` needs
+  `pothos-comms`), all with the versions of the build. It recommends the
+  toolkits that its self-tests use. Run
+  `cmake --build build --target pothos_base_packages`.
+- `-DPOTHOS_BASE_INSTALL_FREEDESKTOP=ON` installs the menu launcher, the
+  MIME type and the icons of PothosFlow into `share/applications`,
+  `share/mime` and `share/icons`. With split packages, the package
+  `pothos-flow` holds these files.
+- `-DPOTHOS_BASE_PACKAGE_PRIVATE_LIBDIRS=<dirs>` (with `single`): dirs
+  under the install prefix whose shared libraries go into the package (a
+  library that the distribution does not have). The split packages get
+  their libraries from the packages of the distribution.
+
+The packages put the libraries into `/usr/lib/<triplet>`, as the packages
+of Ubuntu do, and each has its copyright file. `dpkg-shlibdeps` gives the
+dependencies on the system libraries. The core uses the compiler of the
+build to compile C++ code at run time (`Pothos::Util::Compiler`): the
+core package depends on its package (for example `g++-14`), because apt
+does not install the `Recommends` of a local `.deb` file on Ubuntu 26.04.
+`packaging/ubuntu/build-deb.sh <output dir>` builds the packages in a
+clean Ubuntu container (as root, from a tree with the submodules):
+
+| Ubuntu | Packages | Notes |
+|---|---|---|
+| 22.04 | `pothos-core`, `pothos-blocks`, `pothos-comms`, `pothos-soapy`, `pothos-audio` | No Qt (Qt 6.2 is too old). GCC 14 from the PPA `ubuntu-toolchain-r/test`. |
+| 26.04 | `pothos-base` | All toolkits and PothosFlow, Qt 6 of the system, a private Qwt 6.3 for Qt 6 in `/usr/lib/<triplet>/pothos/qwt`. |
+
+Install on Ubuntu 22.04 (the packages need `libstdc++6` of GCC 14 from
+the PPA):
+
+```sh
+sudo add-apt-repository ppa:ubuntu-toolchain-r/test
+sudo apt install ./pothos-core_*.deb ./pothos-blocks_*.deb ./pothos-comms_*.deb \
+  ./pothos-soapy_*.deb ./pothos-audio_*.deb
+```
+
+Install on Ubuntu 26.04:
+
+```sh
+sudo apt install ./pothos-base_*.deb
+```
+
+`packaging/ubuntu/test-deb.sh <dir>` installs the packages in a clean
+container and runs the module and self-test checks from `/usr` (CI job
+`deb-test`).
+
+### Arch Linux
+
+`packaging/arch/PKGBUILD` builds the package `pothos-base` from the tag
+`pothos-base-$pkgver` with its submodules, with the system packages.
+`check()` runs the tests of PothosBase.
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+`makepkg` also makes the package `pothos-base-debug` with the debug
+symbols (the option `debug` of makepkg); `makepkg -si` installs it too.
+CI builds the PKGBUILD from the commit under test, not from the tag.
+
 ## License
 
 The repositories in the submodules have their own licenses. The files of
