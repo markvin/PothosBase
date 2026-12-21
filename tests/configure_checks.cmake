@@ -42,6 +42,20 @@
 #    flow smoke test checks the blocks in the block cache
 #  - audio_without_blocks: audio with the tests on and blocks off stops:
 #    the audio self-tests use the feeder, collector and pacer blocks
+#  - bad_package: POTHOS_BASE_PACKAGE with another value stops with the
+#    allowed values
+#  - freedesktop: with POTHOS_BASE_INSTALL_FREEDESKTOP the install script
+#    of PothosBase has the desktop files of PothosFlow under share/ (one
+#    component); without the option (default) it has no desktop file
+#  - package_single: POTHOS_BASE_PACKAGE=single configures; the install
+#    script of PothosBase has the copyright file of pothos-base under share/
+#  - package_split: split packages configure; the package of plotters
+#    depends on comms and recommends blocks, the packages take their
+#    copyright files, and the package of flow takes the desktop files
+#  - package_split_private_libs: split packages with private library dirs
+#    stop: a package of one repository cannot hold a private library
+#  - package_bad_private_libs: a private library dir that is not under the
+#    install prefix stops with its path
 ########################################################################
 cmake_minimum_required(VERSION 3.25)
 foreach(var SRC WORK)
@@ -242,5 +256,67 @@ configure(audio_without_blocks "${SRC}" "${WORK}/audio_without_blocks" FRESH
 expect_failure(audio_without_blocks)
 expect_text(audio_without_blocks "the audio tests need blocks")
 message(STATUS "configure_checks: audio_without_blocks OK")
+
+#bad_package
+configure(bad_package "${SRC}" "${WORK}/bad_package" FRESH "-DPOTHOS_BASE_PACKAGE=bogus")
+expect_failure(bad_package)
+expect_text(bad_package "use single, split or empty")
+message(STATUS "configure_checks: bad_package OK")
+
+#freedesktop
+configure(freedesktop "${SRC}" "${WORK}/freedesktop" FRESH "-DPOTHOS_BASE_INSTALL_FREEDESKTOP=ON")
+expect_success(freedesktop)
+file(READ "${WORK}/freedesktop/cmake_install.cmake" case_out)
+expect_text(freedesktop "pothos_freedesktop")
+#destinations relative to the install prefix (not absolute paths)
+expect_text(freedesktop [[DESTINATION "${CMAKE_INSTALL_PREFIX}/share/applications" TYPE FILE FILES]])
+expect_text(freedesktop [[DESTINATION "${CMAKE_INSTALL_PREFIX}/share/mime/packages" TYPE FILE FILES]])
+expect_text(freedesktop [[/share/icons/hicolor/16x16/apps" TYPE FILE RENAME "pothos-flow.png"]])
+expect_text(freedesktop [[/share/icons/hicolor/128x128/mimetypes" TYPE FILE RENAME "application-pothos-flow.png"]])
+file(READ "${WORK}/default/cmake_install.cmake" case_out)
+expect_no_text(freedesktop "pothos_freedesktop")
+message(STATUS "configure_checks: freedesktop OK")
+
+#package_single
+configure(package_single "${SRC}" "${WORK}/package_single" FRESH "-DPOTHOS_BASE_PACKAGE=single")
+expect_success(package_single)
+file(READ "${WORK}/package_single/cmake_install.cmake" case_out)
+expect_text(package_single [[/share/doc/pothos-base" TYPE FILE RENAME "copyright"]])
+expect_no_text(package_single "pothos_freedesktop")
+message(STATUS "configure_checks: package_single OK")
+
+#package_split
+configure(package_split "${SRC}" "${WORK}/package_split" FRESH
+    "-DPOTHOS_BASE_PACKAGE=split" "-DPOTHOS_BASE_INSTALL_FREEDESKTOP=ON")
+expect_success(package_split)
+file(READ "${WORK}/package_split/CPackConfig.cmake" case_out)
+expect_text(package_split "PothosBase;pothos_doc_core;/")
+file(READ "${WORK}/package_split/CPackConfig-plotters.cmake" case_out)
+expect_text(package_split "pothos-comms (= ")
+expect_text(package_split "pothos-blocks")
+expect_text(package_split "PothosBase;pothos_doc_plotters;/")
+file(READ "${WORK}/package_split/CPackConfig-flow.cmake" case_out)
+expect_text(package_split "PothosBase;pothos_doc_flow;/;")
+expect_text(package_split "PothosBase;pothos_freedesktop;/")
+file(READ "${WORK}/package_split/cmake_install.cmake" case_out)
+expect_text(package_split [[/share/doc/pothos-core" TYPE FILE RENAME "copyright"]])
+expect_text(package_split [[/share/doc/pothos-plotters" TYPE FILE RENAME "copyright"]])
+message(STATUS "configure_checks: package_split OK")
+
+#package_split_private_libs
+configure(package_split_private_libs "${SRC}" "${WORK}/package_split_private_libs" FRESH
+    "-DPOTHOS_BASE_PACKAGE=split" "-DPOTHOS_BASE_PACKAGE_PRIVATE_LIBDIRS=${WORK}")
+expect_failure(package_split_private_libs)
+expect_text(package_split_private_libs "is only for POTHOS_BASE_PACKAGE=single")
+message(STATUS "configure_checks: package_split_private_libs OK")
+
+#package_bad_private_libs (the dir exists, but it is not under the prefix)
+set(prefix "${WORK}/package_bad_private_libs/prefix")
+configure(package_bad_private_libs "${SRC}" "${WORK}/package_bad_private_libs" FRESH
+    "-DPOTHOS_BASE_PACKAGE=single" "-DPOTHOS_BASE_PACKAGE_PRIVATE_LIBDIRS=${WORK}"
+    "-DCMAKE_INSTALL_PREFIX=${prefix}")
+expect_failure(package_bad_private_libs)
+expect_text(package_bad_private_libs "is not an existing absolute dir under ${prefix}")
+message(STATUS "configure_checks: package_bad_private_libs OK")
 
 message(STATUS "configure_checks: all cases passed")

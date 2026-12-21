@@ -201,3 +201,104 @@ jobs:
 
       - name: Configure checks
         run: cmake -DSRC=$PWD -DWORK=$PWD/build/configure-checks -P tests/configure_checks.cmake
+
+  # the Debian packages (CPack, packaging/ubuntu/build-deb.sh): on Ubuntu
+  # 22.04 one package for each repository without Qt, on Ubuntu 26.04 one
+  # package pothos-base with all toolkits and the Qt 6 of the system
+  deb:
+    name: deb (Ubuntu ${{ matrix.release }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '26.04']
+    container:
+      image: ubuntu:${{ matrix.release }}
+    steps:
+      # the image has no git: actions/checkout needs it for the submodules
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build the packages
+        run: packaging/ubuntu/build-deb.sh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-ubuntu-${{ matrix.release }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  # the packages in a clean container of the same release: apt installs
+  # them with their dependencies, every module loads, all self-tests pass
+  deb-test:
+    name: deb-test (Ubuntu ${{ matrix.release }})
+    needs: deb
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '26.04']
+    container:
+      image: ubuntu:${{ matrix.release }}
+      #an init process as PID 1 reaps orphans (the daemon tests of PothosUtil)
+      options: --init
+    steps:
+      # only the scripts: no submodules
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-ubuntu-${{ matrix.release }}
+          path: dist
+
+      - name: Install and test the packages
+        run: packaging/ubuntu/test-deb.sh dist
+
+  # the Arch package (packaging/arch/PKGBUILD) of this commit: makepkg as a
+  # user, with check() (the tests of PothosBase), then pacman installs it
+  arch-package:
+    name: arch-package (makepkg)
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+      options: --init
+    steps:
+      - name: Install the toolchain
+        run: pacman -Syu --noconfirm base-devel git namcap
+
+      # all history: makepkg clones this checkout and checks out this commit
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # the PKGBUILD builds the tag of its pkgver: here the source is this
+      # checkout at this commit (the submodules come from GitHub, at the
+      # commits of this commit)
+      - name: Build the package
+        run: |
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          cp -r packaging/arch /home/builder/pkg
+          sed -i -E "s|^source=\(\"PothosBase::git\+[^\"]*\"|source=(\"PothosBase::git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA\"|" /home/builder/pkg/PKGBUILD
+          grep -q "git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA" /home/builder/pkg/PKGBUILD
+          chown -R builder: /home/builder/pkg
+          su builder -c "git config --global --add safe.directory '$GITHUB_WORKSPACE' && cd ~/pkg && makepkg --syncdeps --noconfirm"
+
+      # only pothos-base, not pothos-base-debug (the debug symbols, the
+      # option debug of makepkg)
+      - name: Install and check the package
+        run: |
+          namcap /home/builder/pkg/pothos-base-[0-9]*.pkg.tar.zst || true
+          pacman -U --noconfirm /home/builder/pkg/pothos-base-[0-9]*.pkg.tar.zst
+          PothosUtil --system-info
+          test -f /usr/share/applications/pothos-flow.desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: /home/builder/pkg/pothos-base-[0-9]*.pkg.tar.zst
+          if-no-files-found: error
